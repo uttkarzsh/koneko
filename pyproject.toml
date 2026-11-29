@@ -1,0 +1,43 @@
+[project]
+name = "konekogate"
+version = "0.1.0"
+description = "a tiny fast LLM gateway"
+readme = "README.md"
+authors = [{ name = "Uttkarsh Pawan" }]
+requires-python = ">=3.12"
+dependencies = [
+  "aioboto3>=15.5.0",
+  "alembic>=1.20.1",
+  "argon2-cffi>=25.1.0",
+  "asyncpg>=0.32.0",
+  "elasticsearch[async]>=9.5.1",
+  "fastapi>=0.165.0",
+  "httpx>=0.29.0",
+  "orjson>=3.13.0",
+  "prometheus-client>=0.26.0",
+  "pydantic-settings>=2.16.3",
+  "pyjwt>=2.15.1",
+  "redis>=8.2.0",
+  "sqlalchemy>=2.1.9",
+  "structlog>=26.1.0",
+  "uvicorn[standard]>=0.55.0",
+]
+
+[project.scripts]
+konekogate = "konekogate:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+  "anyio>=4.16.0",
+  "faker>=40.63.0",
+  "hypothesis>=6.170.24",
+  "openai>=3.60.0",
+  "pyright>=1.1.414",
+  "pytest>=9.2.0",
+  "ruff>=0.17.6",
+  "testcontainers[postgres,redis]>=4.15.0",
+]
