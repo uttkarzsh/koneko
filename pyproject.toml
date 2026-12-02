@@ -18,7 +18,7 @@ dependencies = [
   "pydantic-settings>=2.16.3",
   "pyjwt>=2.15.1",
   "redis>=8.2.0",
-  "sqlalchemy>=2.1.9",
+  "sqlalchemy[asyncio]>=2.1.9",
   "structlog>=26.1.0",
   "uvicorn[standard]>=0.55.0",
 ]
@@ -41,3 +41,37 @@ dev = [
   "ruff>=0.17.6",
   "testcontainers[postgres,redis]>=4.15.0",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+  "E",
+  "W",     # pycodestyle
+  "F",     # pyflakes: unused imports and variables
+  "I",     # import sorting
+  "B",     # bugbear: common bug patterns
+  "UP",    # pyupgrade: modern 3.12 syntax
+  "SIM",   # simplifications
+  "ASYNC", # blocking calls inside async functions
+  "S",     # bandit: security checks
+  "PT",    # pytest style
+  "RUF",   # ruff-specific checks
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]   # assert is fine in tests
+"scripts/**" = ["S311"] # non-crypto random is fine in the seed script
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+include = ["src"]
+venvPath = "."
+venv = ".venv"
