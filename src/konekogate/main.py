@@ -1,0 +1,46 @@
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+import asyncpg
+import httpx
+from fastapi import FastAPI
+from redis.asyncio import Redis
+
+from konekogate.api import v1
+from konekogate.config import get_settings
+from konekogate.deps import Resources, ResourcesDep
+from konekogate.errors import install_error_handlers
+from konekogate.logs import RequestIdMiddleware, configure_logging
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    settings = get_settings()
+    pool = await asyncpg.create_pool(settings.database_url, min_size=2, max_size=10)
+    redis = Redis.from_url(settings.redis_url)  # pyright: ignore[reportUnknownMemberType]
+    http = httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=2.0))
+    app.state.resources = Resources(pool=pool, redis=redis, http=http)
+    try:
+        yield
+    finally:  # reverse order of creation
+        await http.aclose()
+        await redis.aclose()
+        await pool.close()
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    configure_logging(settings.log_json)
+    app = FastAPI(title="KonekoGate", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(RequestIdMiddleware)
+    install_error_handlers(app)
+    app.include_router(v1.router)
+    # app.include_router(auth.router); app.include_router(admin.router)
+
+    @app.get("/healthz", tags=["ops"])
+    async def healthz(res: ResourcesDep) -> dict[str, str]:
+        await res.pool.fetchval("select 1")
+        await res.redis.ping()  # pyright: ignore[reportUnknownMemberType]
+        return {"status": "ok"}
+
+    return app

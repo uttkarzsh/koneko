@@ -16,6 +16,7 @@ dependencies = [
   "orjson>=3.13.0",
   "prometheus-client>=0.26.0",
   "pydantic-settings>=2.16.3",
+  "pydantic[email]>=2.14.4",
   "pyjwt>=2.15.1",
   "redis>=8.2.0",
   "sqlalchemy[asyncio]>=2.1.9",
@@ -33,6 +34,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
   "anyio>=4.16.0",
+  "asyncpg-stubs>=0.32.0",
   "faker>=40.63.0",
   "hypothesis>=6.170.24",
   "openai>=3.60.0",
