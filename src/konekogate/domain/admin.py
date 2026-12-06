@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
@@ -68,3 +68,44 @@ class ProjectOut(BaseModel):
     org_id: UUID
     name: str
     created_at: datetime
+
+
+# --- api keys ---
+
+Rpm = Annotated[int, Field(ge=1, le=10_000)]
+Tpm = Annotated[int, Field(ge=1, le=10_000_000)]
+Concurrency = Annotated[int, Field(ge=1, le=100)]
+
+
+class KeyIn(BaseModel):
+    name: Name
+    rpm_limit: Rpm = 60
+    tpm_limit: Tpm = 40_000
+    max_concurrency: Concurrency = 4
+
+
+class KeyPatch(BaseModel):
+    # forbid: a typo like {"rpm": 10} must be a 400, not a silent no-op that returns 200
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name | None = None
+    rpm_limit: Rpm | None = None
+    tpm_limit: Tpm | None = None
+    max_concurrency: Concurrency | None = None
+
+
+class KeyOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    name: str
+    prefix: str
+    rpm_limit: int
+    tpm_limit: int
+    max_concurrency: int
+    revoked_at: datetime | None
+    last_used_at: datetime | None
+    created_at: datetime
+
+
+class KeyCreatedOut(KeyOut):
+    key: str  # the full plaintext key: in this one response, and nowhere else, ever
