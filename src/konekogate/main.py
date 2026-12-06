@@ -6,7 +6,7 @@ import httpx
 from fastapi import FastAPI
 from redis.asyncio import Redis
 
-from konekogate.api import v1
+from konekogate.api import admin, auth, v1
 from konekogate.config import get_settings
 from konekogate.deps import Resources, ResourcesDep
 from konekogate.errors import install_error_handlers
@@ -35,7 +35,8 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestIdMiddleware)
     install_error_handlers(app)
     app.include_router(v1.router)
-    # app.include_router(auth.router); app.include_router(admin.router)
+    app.include_router(auth.router)
+    app.include_router(admin.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz(res: ResourcesDep) -> dict[str, str]:

@@ -4,7 +4,13 @@ from fastapi import APIRouter, Request
 
 from konekogate.deps import Conn
 from konekogate.domain.schemas import (
-    AssistantMessage, ChatCompletion, ChatRequest, Choice, ModelCard, ModelList, Usage,
+    AssistantMessage,
+    ChatCompletion,
+    ChatRequest,
+    Choice,
+    ModelCard,
+    ModelList,
+    Usage,
     completion_id,
 )
 from konekogate.errors import OpenAIError, bad_request, not_found

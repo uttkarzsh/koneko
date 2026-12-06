@@ -3,7 +3,12 @@ from collections.abc import AsyncIterator
 from typing import Literal
 
 from konekogate.providers.base import (
-    Chunk, Delta, Done, NormalizedChatRequest, ProviderError, UsageChunk,
+    Chunk,
+    Delta,
+    Done,
+    NormalizedChatRequest,
+    ProviderError,
+    UsageChunk,
 )
 
 
