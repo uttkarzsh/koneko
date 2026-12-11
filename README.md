@@ -1,5 +1,7 @@
 # Koneko
 
+[![ci](https://github.com/uttkarzsh/koneko/actions/workflows/ci.yml/badge.svg)](https://github.com/uttkarzsh/koneko/actions/workflows/ci.yml)
+
 A small, fast gateway for LLM traffic.
 
 Apps call Koneko with the standard OpenAI API. It checks the API key, applies rate limits,
