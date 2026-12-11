@@ -1,4 +1,24 @@
 services:
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8000"  # 8080, so `uv run konekogate` on 8000 still works
+    environment:
+      DATABASE_URL: postgresql+asyncpg://kg:kg@postgres:5432/konekogate
+      REDIS_URL: redis://redis:6379/0
+      OLLAMA_URL: http://host.docker.internal:11434  # Ollama runs on the host
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-dev-only-change-me}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   postgres:
     image: postgres:17
     environment: 

@@ -2,7 +2,7 @@
 
 import time
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
 
 from konekogate.api import sse
@@ -18,7 +18,8 @@ from konekogate.domain.schemas import (
     Usage,
     completion_id,
 )
-from konekogate.errors import upstream_error
+from konekogate.errors import bad_request, rate_limited, upstream_error
+from konekogate.limits import redis_limiter
 from konekogate.providers.base import ProviderError, collect
 from konekogate.services import chat
 from konekogate.services.usage import Meter
@@ -36,13 +37,27 @@ async def list_models(_: CurrentKey, res: ResourcesDep) -> ModelList:
 # response_model is explicit because FastAPI can't build one from "ChatCompletion or a stream".
 @router.post("/chat/completions", response_model=ChatCompletion)
 async def chat_completions(
-    body: ChatRequest, request: Request, key: CurrentKey, res: ResourcesDep
+    body: ChatRequest, request: Request, response: Response, key: CurrentKey, res: ResourcesDep
 ) -> ChatCompletion | StreamingResponse:
     request_id: str = request.state.request_id
     attempts = await chat.prepare(res.pool, body, request_id)
-    meter = Meter(
-        res.pool, request_id, key, attempts[0][1].model_id, chat.estimate_tokens(body.messages)
-    )
+
+    # Reserve the worst case (whole prompt + every allowed output token), settle later.
+    prompt = chat.estimate_tokens(body.messages)
+    cost = prompt + attempts[0][1].max_tokens
+    if cost > key.tpm_limit:  # would never fit, so waiting can't help: 400, not 429
+        raise bad_request(
+            f"this request needs about {cost} tokens, above this key's limit of "
+            f"{key.tpm_limit} per minute; lower max_tokens",
+            code="tokens_limit_exceeded",
+        )
+    decision = await res.limiter.admit(key, cost)
+    limit_headers = redis_limiter.headers(key, decision)
+    if not decision.allowed:
+        raise rate_limited(decision.limit, decision.retry_after_ms, limit_headers)
+    response.headers.update(limit_headers)
+
+    meter = Meter(res.pool, request_id, key, attempts[0][1].model_id, res.limiter, cost, prompt)
     try:
         req, chunks = await res.router.open(attempts)
     except ProviderError as e:  # every attempt failed before its first chunk
@@ -61,7 +76,7 @@ async def chat_completions(
         return StreamingResponse(
             events,
             media_type="text/event-stream",
-            headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
+            headers={"cache-control": "no-cache", "x-accel-buffering": "no", **limit_headers},
         )
     try:
         result = await collect(chunks)  # same stream, gathered into one answer

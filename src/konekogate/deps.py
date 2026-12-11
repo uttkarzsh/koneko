@@ -12,6 +12,7 @@ from konekogate.config import Settings, get_settings
 from konekogate.db import DbConn, DbPool
 from konekogate.db.repositories.keys import KeyContext
 from konekogate.errors import unauthorized
+from konekogate.limits.redis_limiter import Limiter
 from konekogate.providers.router import Router
 from konekogate.services.auth import decode_access_token
 from konekogate.services.keys import authenticate
@@ -23,6 +24,7 @@ class Resources:
     redis: Redis
     http: httpx.AsyncClient
     router: Router
+    limiter: Limiter
 
 
 def get_resources(request: Request) -> Resources:

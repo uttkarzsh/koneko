@@ -15,6 +15,7 @@ from konekogate.db import DbPool
 from konekogate.db.repositories import usage
 from konekogate.db.repositories.keys import KeyContext
 from konekogate.errors import upstream_error
+from konekogate.limits.redis_limiter import Limiter
 from konekogate.providers.base import Chunk, Delta, ProviderError, UsageChunk
 
 log = structlog.get_logger()
@@ -26,6 +27,8 @@ class Meter:
     request_id: str
     key: KeyContext
     model_id: str
+    limiter: Limiter
+    reserved: int  # tokens taken from the TPM bucket at admission
     prompt_tokens: int  # an estimate until the provider reports the exact count
     completion_tokens: int = 0
     ttft_ms: int | None = None
@@ -70,6 +73,10 @@ class Meter:
             error_code=code,
             ttft_ms=self.ttft_ms,
             latency_ms=self._ms(),
+        )
+        # Reserve, then settle: give back what wasn't used, or charge what went over.
+        await self.limiter.settle(
+            self.key, self.prompt_tokens + self.completion_tokens - self.reserved
         )
         try:
             async with self.pool.acquire(timeout=5) as conn:

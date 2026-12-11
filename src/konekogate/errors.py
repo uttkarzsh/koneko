@@ -13,11 +13,17 @@ log = structlog.get_logger()
 
 class OpenAIError(Exception):
     def __init__(
-        self, status: int, err_type: str, code: str | None, message: str, param: str | None = None
+        self,
+        status: int,
+        err_type: str,
+        code: str | None,
+        message: str,
+        param: str | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.status, self.err_type, self.code = status, err_type, code
-        self.message, self.param = message, param
+        self.message, self.param, self.headers = message, param, headers
 
     def body(self) -> dict[str, dict[str, str | None]]:
         return {
@@ -30,7 +36,7 @@ class OpenAIError(Exception):
         }
 
     def response(self) -> JSONResponse:
-        return JSONResponse(self.body(), status_code=self.status)
+        return JSONResponse(self.body(), status_code=self.status, headers=self.headers)
 
 
 def bad_request(message: str, code: str | None = None, param: str | None = None) -> OpenAIError:
@@ -53,6 +59,17 @@ def not_found(message: str, code: str = "not_found") -> OpenAIError:
 
 def conflict(message: str, code: str = "conflict") -> OpenAIError:
     return OpenAIError(409, "invalid_request_error", code, message)
+
+
+def rate_limited(limit: str, retry_after_ms: int, headers: dict[str, str]) -> OpenAIError:
+    seconds = max(1, -(-retry_after_ms // 1000))  # round up
+    return OpenAIError(
+        429,
+        limit,  # OpenAI uses 'requests' or 'tokens' as the type
+        "rate_limit_exceeded",
+        f"Rate limit reached for {limit} per minute. Try again in {seconds}s.",
+        headers={**headers, "retry-after": str(seconds), "retry-after-ms": str(retry_after_ms)},
+    )
 
 
 def upstream_error(e: ProviderError) -> OpenAIError:
