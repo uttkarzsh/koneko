@@ -1312,6 +1312,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aioboto3" },
     { name = "alembic" },
+    { name = "anyio" },
     { name = "argon2-cffi" },
     { name = "asyncpg" },
     { name = "elasticsearch", extra = ["async"] },
@@ -1330,7 +1331,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "anyio" },
     { name = "asyncpg-stubs" },
     { name = "faker" },
     { name = "hypothesis" },
@@ -1345,6 +1345,7 @@ dev = [
 requires-dist = [
     { name = "aioboto3", specifier = ">=15.5.0" },
     { name = "alembic", specifier = ">=1.20.1" },
+    { name = "anyio", specifier = ">=4.16.0" },
     { name = "argon2-cffi", specifier = ">=25.1.0" },
     { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "elasticsearch", extras = ["async"], specifier = ">=9.5.1" },
@@ -1363,7 +1364,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "anyio", specifier = ">=4.16.0" },
     { name = "asyncpg-stubs", specifier = ">=0.32.0" },
     { name = "faker", specifier = ">=40.63.0" },
     { name = "hypothesis", specifier = ">=6.170.24" },

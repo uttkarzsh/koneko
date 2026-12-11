@@ -8,6 +8,7 @@ import time
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 
+import anyio
 import structlog
 
 from konekogate.db import DbPool
@@ -51,8 +52,11 @@ class Meter:
             status, code = err.status, err.code
             raise
         finally:
-            await chunks.aclose()
-            await self.save(status, code)
+            # A client hang-up cancels this task, and a cancelled task can't await anything,
+            # so without the shield the usage row would never be saved.
+            with anyio.CancelScope(shield=True):
+                await chunks.aclose()
+                await self.save(status, code)
 
     async def save(self, status: int, code: str | None) -> None:
         event = usage.UsageEvent(

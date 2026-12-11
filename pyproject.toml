@@ -8,6 +8,7 @@ requires-python = ">=3.12"
 dependencies = [
   "aioboto3>=15.5.0",
   "alembic>=1.20.1",
+  "anyio>=4.16.0",
   "argon2-cffi>=25.1.0",
   "asyncpg>=0.32.0",
   "elasticsearch[async]>=9.5.1",
@@ -33,7 +34,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-  "anyio>=4.16.0",
   "asyncpg-stubs>=0.32.0",
   "faker>=40.63.0",
   "hypothesis>=6.170.24",
@@ -65,8 +65,11 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]   # assert is fine in tests
+"tests/**" = ["S101", "S105", "S106"]  # asserts and fake passwords are fine in tests
 "scripts/**" = ["S311"] # non-crypto random is fine in the seed script
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [tool.ruff.format]
 quote-style = "double"
