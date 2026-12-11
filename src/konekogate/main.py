@@ -11,6 +11,7 @@ from konekogate.config import get_settings
 from konekogate.deps import Resources, ResourcesDep
 from konekogate.errors import install_error_handlers
 from konekogate.logs import RequestIdMiddleware, configure_logging
+from konekogate.providers.router import Router
 
 
 @asynccontextmanager
@@ -19,7 +20,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     pool = await asyncpg.create_pool(settings.database_url, min_size=2, max_size=10)
     redis = Redis.from_url(settings.redis_url)  # pyright: ignore[reportUnknownMemberType]
     http = httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=2.0))
-    app.state.resources = Resources(pool=pool, redis=redis, http=http)
+    router = Router(http, settings)
+    app.state.resources = Resources(pool=pool, redis=redis, http=http, router=router)
     try:
         yield
     finally:  # reverse order of creation

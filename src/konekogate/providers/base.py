@@ -16,6 +16,7 @@ class NormalizedChatRequest:
     request_id: str
     model_id: str
     messages: tuple[Msg, ...]
+    num_ctx: int  # the model's context window, sent to Ollama
     max_tokens: int
     temperature: float
     top_p: float

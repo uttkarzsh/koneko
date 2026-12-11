@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 
 from konekogate.api import sse
 from konekogate.db.repositories import models
-from konekogate.deps import CurrentKey, ResourcesDep, SettingsDep
+from konekogate.deps import CurrentKey, ResourcesDep
 from konekogate.domain.schemas import (
     AssistantMessage,
     ChatCompletion,
@@ -18,14 +18,12 @@ from konekogate.domain.schemas import (
     Usage,
     completion_id,
 )
-from konekogate.errors import bad_request, upstream_error
+from konekogate.errors import upstream_error
 from konekogate.providers.base import ProviderError, collect
-from konekogate.providers.mock import MockProvider
-from konekogate.providers.stream import open_stream
 from konekogate.services import chat
+from konekogate.services.usage import Meter
 
 router = APIRouter(prefix="/v1", tags=["v1"])
-_mock = MockProvider()  # Day 3B: replaced by the router
 
 
 @router.get("/models")
@@ -38,28 +36,34 @@ async def list_models(_: CurrentKey, res: ResourcesDep) -> ModelList:
 # response_model is explicit because FastAPI can't build one from "ChatCompletion or a stream".
 @router.post("/chat/completions", response_model=ChatCompletion)
 async def chat_completions(
-    body: ChatRequest, request: Request, _: CurrentKey, res: ResourcesDep, settings: SettingsDep
+    body: ChatRequest, request: Request, key: CurrentKey, res: ResourcesDep
 ) -> ChatCompletion | StreamingResponse:
     request_id: str = request.state.request_id
-    model, req = await chat.prepare(res.pool, body, request_id)
-    if model.provider != "mock":
-        raise bad_request(f"model '{model.id}' is not available yet", "model_not_available")
+    attempts = await chat.prepare(res.pool, body, request_id)
+    meter = Meter(
+        res.pool, request_id, key, attempts[0][1].model_id, chat.estimate_tokens(body.messages)
+    )
+    try:
+        req, chunks = await res.router.open(attempts)
+    except ProviderError as e:  # every attempt failed before its first chunk
+        err = upstream_error(e)
+        await meter.save(err.status, err.code)
+        raise err from e
+    meter.model_id = req.model_id  # may be the fallback
+    chunks = meter.watch(chunks)
 
     chat_id, created = completion_id(request_id), int(time.time())
-    try:
-        chunks = await open_stream(
-            _mock, req, settings.first_token_timeout_s, settings.idle_timeout_s
+    if body.stream:
+        include_usage = body.stream_options is not None and body.stream_options.include_usage
+        events = sse.encode(
+            chunks, id=chat_id, created=created, model=req.model_id, include_usage=include_usage
         )
-        if body.stream:
-            include_usage = body.stream_options is not None and body.stream_options.include_usage
-            events = sse.encode(
-                chunks, id=chat_id, created=created, model=model.id, include_usage=include_usage
-            )
-            return StreamingResponse(
-                events,
-                media_type="text/event-stream",
-                headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
-            )
+        return StreamingResponse(
+            events,
+            media_type="text/event-stream",
+            headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
+        )
+    try:
         result = await collect(chunks)  # same stream, gathered into one answer
     except ProviderError as e:
         raise upstream_error(e) from e
@@ -67,7 +71,7 @@ async def chat_completions(
     return ChatCompletion(
         id=chat_id,
         created=created,
-        model=model.id,  # like OpenAI: the resolved model, not the alias you sent
+        model=req.model_id,  # like OpenAI: the model that answered, not the alias you sent
         choices=[
             Choice(
                 index=0,
