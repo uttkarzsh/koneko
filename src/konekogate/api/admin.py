@@ -1,9 +1,11 @@
 """Control plane. Thin routes: parse, call a service, shape the response."""
 
 from dataclasses import asdict
+from datetime import datetime
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from konekogate.deps import Conn, CurrentUser, ResourcesDep
 from konekogate.domain.admin import (
@@ -20,6 +22,7 @@ from konekogate.domain.admin import (
 )
 from konekogate.errors import bad_request
 from konekogate.services import keys as key_service
+from konekogate.services import logs as log_service
 from konekogate.services import orgs as org_service
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -113,3 +116,37 @@ async def update_key(
 async def revoke_key(key_id: UUID, user_id: CurrentUser, conn: Conn, res: ResourcesDep) -> KeyOut:
     key = await key_service.revoke_key(conn, res.redis, user_id, key_id)
     return KeyOut.model_validate(key, from_attributes=True)
+
+
+# --- logs ---
+
+
+@router.get("/orgs/{org_id}/logs")
+async def search_logs(
+    org_id: UUID,
+    user_id: CurrentUser,
+    conn: Conn,
+    res: ResourcesDep,
+    status: int | None = None,
+    model: str | None = None,
+    key_id: UUID | None = None,
+    error_code: str | None = None,
+    since: datetime | None = None,
+    size: Annotated[int, Query(ge=1, le=200)] = 50,
+    after: str | None = None,
+) -> dict[str, Any]:
+    """Newest first. Pass `next` back as `after` for the next page."""
+    found, cursor = await log_service.search_org_logs(
+        conn,
+        res.es,
+        user_id,
+        org_id,
+        status=status,
+        model=model,
+        key_id=key_id,
+        error_code=error_code,
+        since=since,
+        size=size,
+        after=after,
+    )
+    return {"data": found, "next": cursor}

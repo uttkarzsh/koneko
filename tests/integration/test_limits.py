@@ -10,6 +10,7 @@ from redis.asyncio import Redis
 from konekogate.db.repositories.keys import KeyContext
 from konekogate.limits.redis_limiter import Limiter
 from konekogate.limits.reference_bucket import TokenBucket
+from tests.conftest import sql, wait_for
 from tests.integration.helpers import Setup, chat, setup
 
 
@@ -44,7 +45,7 @@ async def test_lua_matches_the_reference_bucket(db_url: str, seed: int) -> None:
         await redis.aclose()
 
 
-def test_rpm_limit_returns_429_with_retry_after(client: httpx.Client) -> None:
+def test_rpm_limit_returns_429_with_retry_after(client: httpx.Client, db_url: str) -> None:
     s = setup(client)
     set_limits(client, s, rpm_limit=3)
     ok = [chat(client, s, "mock-echo") for _ in range(3)]
@@ -54,6 +55,8 @@ def test_rpm_limit_returns_429_with_retry_after(client: httpx.Client) -> None:
     assert r.status_code == 429
     assert r.json()["error"]["code"] == "rate_limit_exceeded"
     assert int(r.headers["retry-after"]) == 20  # 3 per minute: one every 20 s
+    query = "select status, prompt_tokens from usage_events where status = 429"
+    assert [tuple(row) for row in wait_for(lambda: sql(db_url, query))] == [(429, 0)]
 
 
 def test_100_concurrent_requests_vs_rpm_60(client: httpx.Client) -> None:

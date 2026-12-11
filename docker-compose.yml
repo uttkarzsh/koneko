@@ -8,6 +8,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       OLLAMA_URL: http://host.docker.internal:11434  # Ollama runs on the host
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-dev-only-change-me}
+      ELASTICSEARCH_URL: http://elasticsearch:9200
     depends_on:
       postgres:
         condition: service_healthy
@@ -18,6 +19,36 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  worker:
+    build: .
+    command: ["konekogate-worker"]
+    environment:
+      DATABASE_URL: postgresql://kg:kg@postgres:5432/konekogate
+      REDIS_URL: redis://redis:6379/0
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      JWT_SECRET: unused-by-the-worker-but-required-by-settings
+    depends_on:
+      api:
+        condition: service_healthy  # the api runs the migrations
+      elasticsearch:
+        condition: service_healthy
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.1
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"  # local only; never like this on a public host
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf localhost:9200/_cluster/health?wait_for_status=yellow"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
   postgres:
     image: postgres:17
@@ -51,3 +82,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  esdata:

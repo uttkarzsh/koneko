@@ -1,4 +1,5 @@
-"""One Postgres and one Redis per test session (testcontainers), one real uvicorn server.
+"""One Postgres and one Redis per test session (testcontainers), one real uvicorn server
+and the usage worker (Postgres only; the Elasticsearch tests bring their own container).
 
 A real server, not an in-process client, so client disconnects behave like production.
 """
@@ -8,7 +9,7 @@ import os
 import socket
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import asyncpg
@@ -40,6 +41,7 @@ def db_url() -> Iterator[str]:
         os.environ["JWT_SECRET"] = "test-secret-test-secret-test-secret"
         os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"  # nothing listens: Ollama is "down"
         os.environ["FIRST_TOKEN_TIMEOUT_S"] = "1"
+        os.environ["ELASTICSEARCH_URL"] = ""
         command.upgrade(Config("alembic.ini"), "head")
         yield url
 
@@ -55,12 +57,27 @@ def sql(url: str, query: str, *args: Any) -> list[asyncpg.Record]:
     return asyncio.run(run())
 
 
+def wait_for[T](check: Callable[[], T], timeout: float = 5) -> T:
+    """Polls until `check()` is truthy: the worker writes usage a moment after the request."""
+    deadline = time.monotonic() + timeout
+    while not (result := check()) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return result
+
+
 @pytest.fixture(scope="session")
 def base_url(db_url: str) -> Iterator[str]:
     from konekogate.config import get_settings
     from konekogate.main import create_app
+    from konekogate.workers.usage_worker import run
 
     get_settings.cache_clear()
+    worker_loop = asyncio.new_event_loop()
+    stop = asyncio.Event()
+    worker = threading.Thread(
+        target=worker_loop.run_until_complete, args=(run(get_settings(), stop),), daemon=True
+    )
+    worker.start()
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -74,10 +91,15 @@ def base_url(db_url: str) -> Iterator[str]:
     yield f"http://127.0.0.1:{port}"
     server.should_exit = True
     thread.join(5)
+    worker_loop.call_soon_threadsafe(stop.set)
+    worker.join(5)
 
 
 @pytest.fixture
 def client(base_url: str, db_url: str) -> Iterator[httpx.Client]:
-    sql(db_url, "truncate usage_events, api_keys, projects, memberships, users, orgs cascade")
+    sql(
+        db_url,
+        "truncate usage_daily, usage_events, api_keys, projects, memberships, users, orgs cascade",
+    )
     with httpx.Client(base_url=base_url, timeout=10) as c:
         yield c

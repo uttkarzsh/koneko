@@ -1,15 +1,15 @@
-"""Counts tokens while a stream passes through and saves one usage row at the end.
-
-Temporary: the insert runs inline in `finally`. Day 4 shows it fails on client disconnect,
-Day 6 moves it to a Redis Stream and a worker.
-"""
+"""Counts tokens while a stream passes through, then queues one usage event for the worker."""
 
 import time
+import uuid
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import anyio
 import structlog
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from konekogate.db import DbPool
 from konekogate.db.repositories import usage
@@ -17,6 +17,7 @@ from konekogate.db.repositories.keys import KeyContext
 from konekogate.errors import upstream_error
 from konekogate.limits.redis_limiter import Limiter
 from konekogate.providers.base import Chunk, Delta, ProviderError, UsageChunk
+from konekogate.services import usage_stream
 
 log = structlog.get_logger()
 
@@ -24,6 +25,7 @@ log = structlog.get_logger()
 @dataclass(slots=True)
 class Meter:
     pool: DbPool
+    redis: Redis
     request_id: str
     key: KeyContext
     model_id: str
@@ -33,6 +35,7 @@ class Meter:
     completion_tokens: int = 0
     ttft_ms: int | None = None
     started: float = field(default_factory=time.perf_counter)
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def _ms(self) -> int:
         return int((time.perf_counter() - self.started) * 1000)
@@ -63,7 +66,7 @@ class Meter:
 
     async def save(self, status: int, code: str | None) -> None:
         event = usage.UsageEvent(
-            request_id=self.request_id,
+            request_id=uuid.UUID(self.request_id),
             api_key_id=self.key.key_id,
             org_id=self.key.org_id,
             model_id=self.model_id,
@@ -73,13 +76,19 @@ class Meter:
             error_code=code,
             ttft_ms=self.ttft_ms,
             latency_ms=self._ms(),
+            created_at=self.created_at,
         )
         # Reserve, then settle: give back what wasn't used, or charge what went over.
         await self.limiter.settle(
             self.key, self.prompt_tokens + self.completion_tokens - self.reserved
         )
         try:
+            await usage_stream.publish(self.redis, event)
+            return
+        except RedisError as e:  # no queue: write straight to Postgres instead
+            log.warning("usage_publish_failed", error=str(e))
+        try:
             async with self.pool.acquire(timeout=5) as conn:
-                await usage.insert(conn, event)
+                await usage.insert_batch(conn, [event])
         except Exception as e:  # losing a usage row must not break the answer
             log.error("usage_save_failed", error=repr(e))

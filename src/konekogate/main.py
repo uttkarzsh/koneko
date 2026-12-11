@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 import asyncpg
 import httpx
+from elasticsearch import AsyncElasticsearch
 from fastapi import FastAPI
 from redis.asyncio import Redis
 
@@ -22,12 +23,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     redis = Redis.from_url(settings.redis_url)  # pyright: ignore[reportUnknownMemberType]
     http = httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=2.0))
     router = Router(http, settings)
+    es = AsyncElasticsearch(settings.elasticsearch_url) if settings.elasticsearch_url else None
     app.state.resources = Resources(
-        pool=pool, redis=redis, http=http, router=router, limiter=Limiter(redis)
+        pool=pool, redis=redis, http=http, router=router, limiter=Limiter(redis), es=es
     )
     try:
         yield
     finally:  # reverse order of creation
+        if es is not None:
+            await es.close()
         await http.aclose()
         await redis.aclose()
         await pool.close()

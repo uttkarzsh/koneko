@@ -51,13 +51,15 @@ async def chat_completions(
             f"{key.tpm_limit} per minute; lower max_tokens",
             code="tokens_limit_exceeded",
         )
+    # Nothing reserved yet: if this request is rejected, its usage event has 0 tokens.
+    meter = Meter(res.pool, res.redis, request_id, key, attempts[0][1].model_id, res.limiter, 0, 0)
     decision = await res.limiter.admit(key, cost)
     limit_headers = redis_limiter.headers(key, decision)
     if not decision.allowed:
+        await meter.save(429, "rate_limit_exceeded")  # logged, so 429s are searchable
         raise rate_limited(decision.limit, decision.retry_after_ms, limit_headers)
     response.headers.update(limit_headers)
-
-    meter = Meter(res.pool, request_id, key, attempts[0][1].model_id, res.limiter, cost, prompt)
+    meter.reserved, meter.prompt_tokens = cost, prompt
     try:
         req, chunks = await res.router.open(attempts)
     except ProviderError as e:  # every attempt failed before its first chunk

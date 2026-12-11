@@ -4,6 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 import httpx
+from elasticsearch import AsyncElasticsearch
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.asyncio import Redis
@@ -25,6 +26,7 @@ class Resources:
     http: httpx.AsyncClient
     router: Router
     limiter: Limiter
+    es: AsyncElasticsearch | None
 
 
 def get_resources(request: Request) -> Resources:

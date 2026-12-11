@@ -1,10 +1,8 @@
-import time
-
 import httpx
 import openai
 import pytest
 
-from tests.conftest import sql
+from tests.conftest import sql, wait_for
 from tests.integration.helpers import chat, setup
 
 
@@ -59,11 +57,11 @@ def test_usage_rows_are_recorded(client: httpx.Client, db_url: str) -> None:
     s = setup(client)
     chat(client, s, "mock-echo", "a b c")
     chat(client, s, "mock-fail-after-5", "a b c d e f g", stream=True)
-    rows = sql(
-        db_url,
+    query = (
         "select model_id, status, error_code, prompt_tokens, completion_tokens "
-        "from usage_events order by created_at",
+        "from usage_events order by created_at"
     )
+    rows = wait_for(lambda: len(sql(db_url, query)) == 2 and sql(db_url, query))
     assert [tuple(r) for r in rows] == [
         ("mock-echo", 200, None, 3, 3),
         ("mock-fail-after-5", 502, "upstream_error", 40, 5),  # 40: the prompt estimate
@@ -83,9 +81,5 @@ def test_client_disconnect_is_recorded_as_499(client: httpx.Client, db_url: str)
             next(lines)
     # leaving the block closes the connection mid-stream
 
-    deadline = time.monotonic() + 3
-    rows: list[object] = []
-    while time.monotonic() < deadline and not rows:
-        rows = sql(db_url, "select status, error_code from usage_events")
-        time.sleep(0.1)
-    assert [tuple(r) for r in rows] == [(499, "client_disconnected")]  # type: ignore[arg-type]
+    rows = wait_for(lambda: sql(db_url, "select status, error_code from usage_events"))
+    assert [tuple(r) for r in rows] == [(499, "client_disconnected")]
