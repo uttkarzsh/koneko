@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Literal
 
 from konekogate.providers.base import (
@@ -20,7 +20,7 @@ def count_tokens(text: str) -> int:
 class MockProvider:
     name = "mock"
 
-    async def stream(self, req: NormalizedChatRequest) -> AsyncIterator[Chunk]:
+    async def stream(self, req: NormalizedChatRequest) -> AsyncGenerator[Chunk]:
         model = req.model_id
         if model == "mock-500":  # fails before the first chunk: failover is allowed (Day 3)
             raise ProviderError("mock upstream returned 500", status=500)

@@ -3,21 +3,22 @@ from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
-import asyncpg
 import httpx
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.asyncio import Redis
 
 from konekogate.config import Settings, get_settings
-from konekogate.db import DbConn
+from konekogate.db import DbConn, DbPool
+from konekogate.db.repositories.keys import KeyContext
 from konekogate.errors import unauthorized
 from konekogate.services.auth import decode_access_token
+from konekogate.services.keys import authenticate
 
 
 @dataclass(slots=True, frozen=True)
 class Resources:
-    pool: "asyncpg.Pool[asyncpg.Record]"
+    pool: DbPool
     redis: Redis
     http: httpx.AsyncClient
 
@@ -29,7 +30,7 @@ def get_resources(request: Request) -> Resources:
 async def get_conn(
     res: Annotated[Resources, Depends(get_resources)],
 ) -> AsyncIterator[DbConn]:
-    async with res.pool.acquire() as conn:  # one pooled connection per request
+    async with res.pool.acquire(timeout=5) as conn:  # one pooled connection per request
         yield conn
 
 
@@ -45,7 +46,17 @@ async def current_user(
     return decode_access_token(creds.credentials, settings)
 
 
+async def current_key(
+    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    res: Annotated[Resources, Depends(get_resources)],
+) -> KeyContext:
+    if creds is None:
+        raise unauthorized("missing API key", code="invalid_api_key")
+    return await authenticate(res.pool, res.redis, creds.credentials)
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 ResourcesDep = Annotated[Resources, Depends(get_resources)]
 Conn = Annotated[DbConn, Depends(get_conn)]
 CurrentUser = Annotated[UUID, Depends(current_user)]
+CurrentKey = Annotated[KeyContext, Depends(current_key)]

@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr  # no default: the app refuses to start without one
     jwt_ttl_seconds: int = 900
     log_json: bool = False
+    first_token_timeout_s: float = 30  # a cold model load took 5.7 s on Day 0
+    idle_timeout_s: float = 15  # longest allowed gap between two chunks
 
     @field_validator("database_url")
     @classmethod

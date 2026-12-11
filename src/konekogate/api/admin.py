@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
-from konekogate.deps import Conn, CurrentUser
+from konekogate.deps import Conn, CurrentUser, ResourcesDep
 from konekogate.domain.admin import (
     KeyCreatedOut,
     KeyIn,
@@ -91,16 +91,25 @@ async def list_keys(project_id: UUID, user_id: CurrentUser, conn: Conn) -> list[
 
 
 @router.patch("/keys/{key_id}")
-async def update_key(key_id: UUID, body: KeyPatch, user_id: CurrentUser, conn: Conn) -> KeyOut:
+async def update_key(
+    key_id: UUID, body: KeyPatch, user_id: CurrentUser, conn: Conn, res: ResourcesDep
+) -> KeyOut:
     if not body.model_fields_set:
         raise bad_request("send at least one field to change", code="empty_patch")
     key = await key_service.update_key(
-        conn, user_id, key_id, body.name, body.rpm_limit, body.tpm_limit, body.max_concurrency
+        conn,
+        res.redis,
+        user_id,
+        key_id,
+        body.name,
+        body.rpm_limit,
+        body.tpm_limit,
+        body.max_concurrency,
     )
     return KeyOut.model_validate(key, from_attributes=True)
 
 
 @router.delete("/keys/{key_id}")
-async def revoke_key(key_id: UUID, user_id: CurrentUser, conn: Conn) -> KeyOut:
-    key = await key_service.revoke_key(conn, user_id, key_id)
+async def revoke_key(key_id: UUID, user_id: CurrentUser, conn: Conn, res: ResourcesDep) -> KeyOut:
+    key = await key_service.revoke_key(conn, res.redis, user_id, key_id)
     return KeyOut.model_validate(key, from_attributes=True)

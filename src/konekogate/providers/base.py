@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -53,7 +53,7 @@ class Provider(Protocol):
     name: str
 
     # `def`, not `async def`: calling an async generator returns the iterator directly.
-    def stream(self, req: NormalizedChatRequest) -> AsyncIterator[Chunk]: ...
+    def stream(self, req: NormalizedChatRequest) -> AsyncGenerator[Chunk]: ...
 
 
 @dataclass(slots=True)

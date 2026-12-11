@@ -1,8 +1,13 @@
+"""Data plane. Every route needs an API key."""
+
 import time
 
 from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
 
-from konekogate.deps import Conn
+from konekogate.api import sse
+from konekogate.db.repositories import models
+from konekogate.deps import CurrentKey, ResourcesDep, SettingsDep
 from konekogate.domain.schemas import (
     AssistantMessage,
     ChatCompletion,
@@ -13,69 +18,56 @@ from konekogate.domain.schemas import (
     Usage,
     completion_id,
 )
-from konekogate.errors import OpenAIError, bad_request, not_found
-from konekogate.providers.base import Msg, NormalizedChatRequest, ProviderError, collect
+from konekogate.errors import bad_request, upstream_error
+from konekogate.providers.base import ProviderError, collect
 from konekogate.providers.mock import MockProvider
+from konekogate.providers.stream import open_stream
+from konekogate.services import chat
 
 router = APIRouter(prefix="/v1", tags=["v1"])
-_mock = MockProvider()
-
-_RESOLVE_MODEL = """
-select id, provider, context_window
-from models
-where enabled
-  and id = coalesce((select model_id from model_aliases where alias = $1), $1)
-"""
-
-_LIST_MODELS = """
-select id, extract(epoch from created_at)::bigint as created, provider as owned_by
-from models where enabled
-union all
-select a.alias, extract(epoch from m.created_at)::bigint, 'konekogate'
-from model_aliases a join models m on m.id = a.model_id
-where m.enabled
-order by 1
-"""
+_mock = MockProvider()  # Day 3B: replaced by the router
 
 
 @router.get("/models")
-async def list_models(conn: Conn) -> ModelList:
-    rows = await conn.fetch(_LIST_MODELS)
-    return ModelList(
-        data=[ModelCard(id=r["id"], created=r["created"], owned_by=r["owned_by"]) for r in rows]
-    )
+async def list_models(_: CurrentKey, res: ResourcesDep) -> ModelList:
+    async with res.pool.acquire(timeout=5) as conn:
+        found = await models.list_enabled(conn)
+    return ModelList(data=[ModelCard.model_validate(m, from_attributes=True) for m in found])
 
 
-@router.post("/chat/completions")
-async def chat_completions(body: ChatRequest, request: Request, conn: Conn) -> ChatCompletion:
-    if body.stream:
-        raise bad_request("stream=true is not supported yet", "unsupported_parameter", "stream")
-    model = await conn.fetchrow(_RESOLVE_MODEL, body.model)
-    if model is None:
-        raise not_found(f"The model '{body.model}' does not exist", code="model_not_found")
-    if model["provider"] != "mock":
-        raise bad_request(f"model '{model['id']}' is not available yet", "model_not_available")
-
+# response_model is explicit because FastAPI can't build one from "ChatCompletion or a stream".
+@router.post("/chat/completions", response_model=ChatCompletion)
+async def chat_completions(
+    body: ChatRequest, request: Request, _: CurrentKey, res: ResourcesDep, settings: SettingsDep
+) -> ChatCompletion | StreamingResponse:
     request_id: str = request.state.request_id
-    req = NormalizedChatRequest(
-        request_id=request_id,
-        model_id=model["id"],
-        messages=tuple(Msg(m.role, m.content) for m in body.messages),
-        max_tokens=body.output_limit or 1024,  # Day 3: clamp against context_window
-        temperature=body.temperature,
-        top_p=body.top_p,
-        stop=(body.stop,) if isinstance(body.stop, str) else tuple(body.stop or ()),
-        seed=body.seed,
-    )
+    model, req = await chat.prepare(res.pool, body, request_id)
+    if model.provider != "mock":
+        raise bad_request(f"model '{model.id}' is not available yet", "model_not_available")
+
+    chat_id, created = completion_id(request_id), int(time.time())
     try:
-        result = await collect(_mock.stream(req))
+        chunks = await open_stream(
+            _mock, req, settings.first_token_timeout_s, settings.idle_timeout_s
+        )
+        if body.stream:
+            include_usage = body.stream_options is not None and body.stream_options.include_usage
+            events = sse.encode(
+                chunks, id=chat_id, created=created, model=model.id, include_usage=include_usage
+            )
+            return StreamingResponse(
+                events,
+                media_type="text/event-stream",
+                headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
+            )
+        result = await collect(chunks)  # same stream, gathered into one answer
     except ProviderError as e:
-        raise OpenAIError(502, "server_error", "upstream_error", str(e)) from e
+        raise upstream_error(e) from e
 
     return ChatCompletion(
-        id=completion_id(request_id),
-        created=int(time.time()),
-        model=model["id"],  # like OpenAI: the resolved model, not the alias you sent
+        id=chat_id,
+        created=created,
+        model=model.id,  # like OpenAI: the resolved model, not the alias you sent
         choices=[
             Choice(
                 index=0,

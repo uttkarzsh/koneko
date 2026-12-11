@@ -5,10 +5,13 @@ import secrets
 import string
 from uuid import UUID
 
-from konekogate.db import DbConn
+from redis.asyncio import Redis
+
+from konekogate.db import DbConn, DbPool
 from konekogate.db.repositories import keys, projects
-from konekogate.db.repositories.keys import ApiKey
-from konekogate.errors import conflict, not_found
+from konekogate.db.repositories.keys import ApiKey, KeyContext
+from konekogate.errors import conflict, not_found, unauthorized
+from konekogate.services import key_cache
 from konekogate.services.access import Role, require_role
 
 KEY_PREFIX = "kg_live_"
@@ -69,6 +72,7 @@ async def list_keys(conn: DbConn, user_id: UUID, project_id: UUID) -> list[ApiKe
 
 async def update_key(
     conn: DbConn,
+    redis: Redis,
     user_id: UUID,
     key_id: UUID,
     name: str | None,
@@ -80,14 +84,35 @@ async def update_key(
     key = await keys.update(conn, key_id, name, rpm, tpm, concurrency)
     if key is None:  # it exists (checked above), so the update skipped it: revoked
         raise conflict("key is revoked", code="key_revoked")
-    # Day 3: also delete the kg:key:{hash} cache entry here so new limits apply at once.
+    await _forget(conn, redis, key_id)  # new limits apply at once
     return key
 
 
-async def revoke_key(conn: DbConn, user_id: UUID, key_id: UUID) -> ApiKey:
+async def revoke_key(conn: DbConn, redis: Redis, user_id: UUID, key_id: UUID) -> ApiKey:
     await _org_of_key(conn, user_id, key_id)
     key = await keys.revoke(conn, key_id)
     if key is None:
         raise not_found("key not found")
-    # Day 3: delete the kg:key:{hash} cache entry, or the key keeps working for up to 60 s.
+    await _forget(conn, redis, key_id)  # or the key keeps working for up to 60 s
     return key
+
+
+async def _forget(conn: DbConn, redis: Redis, key_id: UUID) -> None:
+    key_hash = await keys.hash_of(conn, key_id)
+    if key_hash is not None:
+        await key_cache.forget(redis, key_hash)
+
+
+async def authenticate(pool: DbPool, redis: Redis, plaintext: str) -> KeyContext:
+    """Data plane login: Redis first, then Postgres. Runs on every /v1 request."""
+    if not plaintext.startswith(KEY_PREFIX):  # a JWT or someone's OpenAI key: no lookup needed
+        raise unauthorized("invalid API key", code="invalid_api_key")
+    key_hash = hash_key(plaintext)
+    ctx = await key_cache.get(redis, key_hash)
+    if ctx is None:
+        async with pool.acquire(timeout=5) as conn:
+            ctx = await keys.find_active(conn, key_hash)
+        if ctx is None:  # unknown and revoked look the same from outside
+            raise unauthorized("invalid API key", code="invalid_api_key")
+        await key_cache.put(redis, key_hash, ctx)
+    return ctx

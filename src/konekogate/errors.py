@@ -6,6 +6,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from konekogate.providers.base import ProviderError
+
 log = structlog.get_logger()
 
 
@@ -17,8 +19,8 @@ class OpenAIError(Exception):
         self.status, self.err_type, self.code = status, err_type, code
         self.message, self.param = message, param
 
-    def response(self) -> JSONResponse:
-        body = {
+    def body(self) -> dict[str, dict[str, str | None]]:
+        return {
             "error": {
                 "message": self.message,
                 "type": self.err_type,
@@ -26,15 +28,19 @@ class OpenAIError(Exception):
                 "code": self.code,
             }
         }
-        return JSONResponse(body, status_code=self.status)
+
+    def response(self) -> JSONResponse:
+        return JSONResponse(self.body(), status_code=self.status)
 
 
 def bad_request(message: str, code: str | None = None, param: str | None = None) -> OpenAIError:
     return OpenAIError(400, "invalid_request_error", code, message, param)
 
 
-def unauthorized(message: str = "invalid or missing credentials") -> OpenAIError:
-    return OpenAIError(401, "authentication_error", "invalid_credentials", message)
+def unauthorized(
+    message: str = "invalid or missing credentials", code: str = "invalid_credentials"
+) -> OpenAIError:
+    return OpenAIError(401, "authentication_error", code, message)
 
 
 def forbidden(message: str = "your role does not allow this") -> OpenAIError:
@@ -47,6 +53,12 @@ def not_found(message: str, code: str = "not_found") -> OpenAIError:
 
 def conflict(message: str, code: str = "conflict") -> OpenAIError:
     return OpenAIError(409, "invalid_request_error", code, message)
+
+
+def upstream_error(e: ProviderError) -> OpenAIError:
+    if e.status == 504:
+        return OpenAIError(504, "server_error", "upstream_timeout", str(e))
+    return OpenAIError(502, "server_error", "upstream_error", str(e))
 
 
 # Handlers take `Exception`, not the subclass: Starlette's handler type demands it,

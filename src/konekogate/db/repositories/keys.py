@@ -110,3 +110,31 @@ async def revoke(conn: DbConn, key_id: UUID) -> ApiKey | None:
         key_id,
     )
     return ApiKey(**dict(row.items())) if row else None
+
+
+@dataclass(slots=True, frozen=True)
+class KeyContext:
+    """Everything the data plane needs to know about a caller."""
+
+    key_id: UUID
+    org_id: UUID
+    rpm_limit: int
+    tpm_limit: int
+    max_concurrency: int
+
+
+async def find_active(conn: DbConn, key_hash: bytes) -> KeyContext | None:
+    row = await conn.fetchrow(
+        """
+        select k.id as key_id, p.org_id, k.rpm_limit, k.tpm_limit, k.max_concurrency
+        from api_keys k join projects p on p.id = k.project_id
+        where k.key_hash = $1 and k.revoked_at is null
+        """,
+        key_hash,
+    )
+    return KeyContext(**dict(row.items())) if row else None
+
+
+async def hash_of(conn: DbConn, key_id: UUID) -> bytes | None:
+    """Only for building the cache key when a key changes. Never returned by the API."""
+    return await conn.fetchval("select key_hash from api_keys where id = $1", key_id)
