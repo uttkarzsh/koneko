@@ -57,6 +57,39 @@ uv run konekogate-worker           # usage worker, in a second terminal
 uv run pytest                      # needs Docker
 ```
 
+## Design decisions
+
+- **Reserve, then settle.** Before a request, one Lua script checks both limits and reserves
+  the worst case (prompt estimate + `max_tokens`) atomically, so concurrent requests can't both
+  take the last tokens. Afterwards the real token count refunds or charges the difference.
+- **Lua checked against a reference.** A plain-Python token bucket is the spec; a test runs the
+  same random traffic through both and requires identical decisions. It caught two float bugs.
+- **Failover only before the first token.** The gateway waits for the model's first chunk
+  before sending `200`, so an early failure becomes a real 502/504 and can fall back to another
+  model. After that the client already has partial text: errors go inside the stream, with no
+  `[DONE]`, and nothing is retried.
+- **At-least-once usage, idempotent writes.** Events go to a Redis Stream and are acked only
+  after they are saved; a crashed worker's entries are reclaimed with `XAUTOCLAIM`. Duplicates
+  are harmless: `request_id` is the Postgres primary key and the Elasticsearch document id.
+- **sha256 for API keys, argon2 for passwords.** Keys are 256 random bits, so a slow hash adds
+  nothing but latency on every request. Lookups are cached in Redis for 60 s, keyed by the hash,
+  and dropped on revoke.
+- **Fail open on Redis.** If Redis is down, auth falls back to Postgres and rate limits are
+  skipped (and logged) rather than taking the API down.
+- **Raw SQL, short connections.** asyncpg with plain SQL. A request borrows a connection only
+  for each query, never during a model call, so slow models can't exhaust the pool.
+- **Usage survives client hang-ups.** The final usage write runs in a shielded cancel scope; a
+  test that disconnects mid-stream failed 5 out of 5 times before this.
+
+## Limitations
+
+- The monthly token quota is stored per org and used in reports, but not enforced per request.
+- No per-key concurrency limit.
+- A key revoked at the same moment it is being looked up can keep working for up to 60 s.
+- The token count before a request is an estimate (about 3 bytes per token).
+- Elasticsearch runs as a single node with security off, for local use, and old log indices
+  are not deleted automatically.
+
 ## Benchmarks
 
 Streaming requests to `mock-echo`, which answers instantly, so the latency is the gateway's own
