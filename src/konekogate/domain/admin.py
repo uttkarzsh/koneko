@@ -74,14 +74,12 @@ class ProjectOut(BaseModel):
 
 Rpm = Annotated[int, Field(ge=1, le=10_000)]
 Tpm = Annotated[int, Field(ge=1, le=10_000_000)]
-Concurrency = Annotated[int, Field(ge=1, le=100)]
 
 
 class KeyIn(BaseModel):
     name: Name
     rpm_limit: Rpm = 60
     tpm_limit: Tpm = 40_000
-    max_concurrency: Concurrency = 4
 
 
 class KeyPatch(BaseModel):
@@ -91,7 +89,6 @@ class KeyPatch(BaseModel):
     name: Name | None = None
     rpm_limit: Rpm | None = None
     tpm_limit: Tpm | None = None
-    max_concurrency: Concurrency | None = None
 
 
 class KeyOut(BaseModel):
@@ -101,7 +98,6 @@ class KeyOut(BaseModel):
     prefix: str
     rpm_limit: int
     tpm_limit: int
-    max_concurrency: int
     revoked_at: datetime | None
     last_used_at: datetime | None
     created_at: datetime

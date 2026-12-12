@@ -82,7 +82,7 @@ async def list_projects(org_id: UUID, user_id: CurrentUser, conn: Conn) -> list[
 async def create_key(
     project_id: UUID, body: KeyIn, user_id: CurrentUser, conn: Conn
 ) -> KeyCreatedOut:
-    limits = (body.rpm_limit, body.tpm_limit, body.max_concurrency)
+    limits = (body.rpm_limit, body.tpm_limit)
     key, plaintext = await key_service.create_key(conn, user_id, project_id, body.name, limits)
     return KeyCreatedOut(**asdict(key), key=plaintext)
 
@@ -107,7 +107,6 @@ async def update_key(
         body.name,
         body.rpm_limit,
         body.tpm_limit,
-        body.max_concurrency,
     )
     return KeyOut.model_validate(key, from_attributes=True)
 

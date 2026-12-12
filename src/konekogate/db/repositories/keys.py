@@ -13,17 +13,13 @@ class ApiKey:
     prefix: str
     rpm_limit: int
     tpm_limit: int
-    max_concurrency: int
     revoked_at: datetime | None
     last_used_at: datetime | None
     created_at: datetime
 
 
 # Never key_hash: it stays in the database and is only ever compared, never returned.
-_COLS = (
-    "id, project_id, name, prefix, rpm_limit, tpm_limit, max_concurrency, "
-    "revoked_at, last_used_at, created_at"
-)
+_COLS = "id, project_id, name, prefix, rpm_limit, tpm_limit, revoked_at, last_used_at, created_at"
 
 
 async def insert(
@@ -32,14 +28,14 @@ async def insert(
     name: str,
     prefix: str,
     key_hash: bytes,
-    limits: tuple[int, int, int],
+    limits: tuple[int, int],
 ) -> ApiKey:
-    rpm, tpm, concurrency = limits
+    rpm, tpm = limits
     row = await conn.fetchrow(
         f"""
         insert into api_keys (project_id, name, prefix, key_hash,
-                              rpm_limit, tpm_limit, max_concurrency)
-        values ($1, $2, $3, $4, $5, $6, $7)
+                              rpm_limit, tpm_limit)
+        values ($1, $2, $3, $4, $5, $6)
         returning {_COLS}
         """,  # noqa: S608  (_COLS is a constant, values are bound parameters)
         project_id,
@@ -48,7 +44,6 @@ async def insert(
         key_hash,
         rpm,
         tpm,
-        concurrency,
     )
     if row is None:
         raise RuntimeError("insert into api_keys returned no row")
@@ -77,7 +72,6 @@ async def update(
     name: str | None,
     rpm: int | None,
     tpm: int | None,
-    concurrency: int | None,
 ) -> ApiKey | None:
     """PATCH semantics: a None argument keeps the current value. None if revoked."""
     row = await conn.fetchrow(
@@ -85,8 +79,7 @@ async def update(
         update api_keys set
           name = coalesce($2, name),
           rpm_limit = coalesce($3, rpm_limit),
-          tpm_limit = coalesce($4, tpm_limit),
-          max_concurrency = coalesce($5, max_concurrency)
+          tpm_limit = coalesce($4, tpm_limit)
         where id = $1 and revoked_at is null
         returning {_COLS}
         """,  # noqa: S608
@@ -94,7 +87,6 @@ async def update(
         name,
         rpm,
         tpm,
-        concurrency,
     )
     return ApiKey(**dict(row.items())) if row else None
 
@@ -120,13 +112,12 @@ class KeyContext:
     org_id: UUID
     rpm_limit: int
     tpm_limit: int
-    max_concurrency: int
 
 
 async def find_active(conn: DbConn, key_hash: bytes) -> KeyContext | None:
     row = await conn.fetchrow(
         """
-        select k.id as key_id, p.org_id, k.rpm_limit, k.tpm_limit, k.max_concurrency
+        select k.id as key_id, p.org_id, k.rpm_limit, k.tpm_limit
         from api_keys k join projects p on p.id = k.project_id
         where k.key_hash = $1 and k.revoked_at is null
         """,

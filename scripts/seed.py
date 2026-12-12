@@ -96,7 +96,6 @@ def build_keys(projects: list[Row]) -> list[Row]:
                 hashlib.sha256(key.encode()).digest(),
                 rng.choice([60, 120, 600]),
                 rng.choice([40_000, 100_000, 400_000]),
-                rng.choice([2, 4, 8]),
                 days_ago(61, 90),  # created before any usage
             )
         )
@@ -235,7 +234,6 @@ async def main() -> None:
                     "key_hash",
                     "rpm_limit",
                     "tpm_limit",
-                    "max_concurrency",
                     "created_at",
                 ],
             )

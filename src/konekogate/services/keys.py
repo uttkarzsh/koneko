@@ -57,7 +57,7 @@ async def _org_of_key(conn: DbConn, user_id: UUID, key_id: UUID) -> None:
 
 
 async def create_key(
-    conn: DbConn, user_id: UUID, project_id: UUID, name: str, limits: tuple[int, int, int]
+    conn: DbConn, user_id: UUID, project_id: UUID, name: str, limits: tuple[int, int]
 ) -> tuple[ApiKey, str]:
     await _org_of_project(conn, user_id, project_id, "admin")
     plaintext, prefix, digest = generate_key()
@@ -78,10 +78,9 @@ async def update_key(
     name: str | None,
     rpm: int | None,
     tpm: int | None,
-    concurrency: int | None,
 ) -> ApiKey:
     await _org_of_key(conn, user_id, key_id)
-    key = await keys.update(conn, key_id, name, rpm, tpm, concurrency)
+    key = await keys.update(conn, key_id, name, rpm, tpm)
     if key is None:  # it exists (checked above), so the update skipped it: revoked
         raise conflict("key is revoked", code="key_revoked")
     await _forget(conn, redis, key_id)  # new limits apply at once

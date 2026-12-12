@@ -24,7 +24,7 @@ async def test_lua_matches_the_reference_bucket(db_url: str, seed: int) -> None:
     """Same random traffic through Lua and Python: every decision must be identical."""
     rng = random.Random(seed)
     cap = rng.choice([100, 1000, 40_000])
-    key = KeyContext(uuid.uuid4(), uuid.uuid4(), 10**9, cap, 4)  # huge RPM: only TPM decides
+    key = KeyContext(uuid.uuid4(), uuid.uuid4(), 10**9, cap)  # huge RPM: only TPM decides
     redis = Redis.from_url(os.environ["REDIS_URL"])  # pyright: ignore[reportUnknownMemberType]
     limiter = Limiter(redis)
     now = 1_000_000

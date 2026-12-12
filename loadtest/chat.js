@@ -31,7 +31,7 @@ export function setup() {
   const project = http
     .post(`${BASE}/admin/orgs/${org}/projects`, JSON.stringify({ name: "load" }), admin)
     .json("id");
-  const limits = { rpm_limit: 10000, tpm_limit: 10000000, max_concurrency: 100 };
+  const limits = { rpm_limit: 10000, tpm_limit: 10000000 };
   const keys = [];
   for (let i = 0; i < 20; i++) {
     const body = JSON.stringify({ name: `load-${i}`, ...limits });
