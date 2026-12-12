@@ -4,7 +4,8 @@ from contextlib import asynccontextmanager
 import asyncpg
 import httpx
 from elasticsearch import AsyncElasticsearch
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from redis.asyncio import Redis
 
 from konekogate.api import admin, auth, v1
@@ -52,5 +53,9 @@ def create_app() -> FastAPI:
         await res.pool.fetchval("select 1")
         await res.redis.ping()  # pyright: ignore[reportUnknownMemberType]
         return {"status": "ok"}
+
+    @app.get("/metrics", tags=["ops"], include_in_schema=False)
+    async def metrics() -> Response:  # scraped by Prometheus
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     return app

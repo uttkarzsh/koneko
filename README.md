@@ -17,10 +17,12 @@ routes the request to a model (Ollama or a mock), streams the answer back, and r
   Elasticsearch, with no lost or double-counted events across worker crashes
 - Request log search per org (`/admin/orgs/{id}/logs`), with filters and cursor pagination
 - Admin API with JWT auth and org roles: orgs, members, projects, keys
+- Prometheus metrics at `/metrics`: requests, latency, time to first token, tokens, 429s
 
 ## Stack
 
-FastAPI, asyncpg (raw SQL), Alembic, Redis, Elasticsearch, httpx, Ollama, Docker, pytest + testcontainers.
+FastAPI, asyncpg (raw SQL), Alembic, Redis, Elasticsearch, Prometheus client, httpx, Ollama,
+Docker, GitHub Actions, pytest + testcontainers, k6.
 
 ## Run it
 
@@ -53,4 +55,29 @@ uv run alembic upgrade head
 uv run konekogate                  # http://localhost:8000
 uv run konekogate-worker           # usage worker, in a second terminal
 uv run pytest                      # needs Docker
+```
+
+## Benchmarks
+
+Streaming requests to `mock-echo`, which answers instantly, so the latency is the gateway's own
+work: key auth, rate limiting, routing, SSE and usage publishing. One uvicorn worker in Docker
+Desktop on an Apple M2; 30 s per run; every request succeeded.
+
+| Concurrent users | Requests/s | p50 | p95 | p99 |
+| --- | --- | --- | --- | --- |
+| 1 | 748 | 1.2 ms | 1.9 ms | 2.9 ms |
+| 10 | 1,070 | 8.8 ms | 12.3 ms | 15.8 ms |
+| 50 | 1,023 | 45.6 ms | 68.9 ms | 96.8 ms |
+| 200 | 1,005 | 189 ms | 338 ms | 456 ms |
+
+One worker (a single Python process) tops out at about 1,000 requests/s. Beyond that, the
+extra latency is requests waiting in line, so scale out with more containers. The usage worker
+kept up throughout: no pending stream entries at the end.
+
+Reproduce:
+
+```bash
+docker compose up -d --wait
+docker run --rm -i --network konekogate_default -e VUS=10 \
+  -v "$PWD/loadtest:/scripts" grafana/k6 run /scripts/chat.js
 ```

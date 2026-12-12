@@ -11,6 +11,7 @@ import structlog
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from konekogate import metrics
 from konekogate.db import DbPool
 from konekogate.db.repositories import usage
 from konekogate.db.repositories.keys import KeyContext
@@ -65,6 +66,14 @@ class Meter:
                 await self.save(status, code)
 
     async def save(self, status: int, code: str | None) -> None:
+        metrics.observe_request(
+            self.model_id,
+            status,
+            time.perf_counter() - self.started,
+            self.ttft_ms,
+            self.prompt_tokens,
+            self.completion_tokens,
+        )
         event = usage.UsageEvent(
             request_id=uuid.UUID(self.request_id),
             api_key_id=self.key.key_id,

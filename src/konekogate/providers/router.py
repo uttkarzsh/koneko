@@ -5,6 +5,7 @@ from collections.abc import AsyncGenerator, Sequence
 import httpx
 import structlog
 
+from konekogate import metrics
 from konekogate.config import Settings
 from konekogate.providers.base import Chunk, NormalizedChatRequest, Provider, ProviderError
 from konekogate.providers.mock import MockProvider
@@ -33,6 +34,7 @@ class Router:
                 chunks = await open_stream(self.providers[provider], req, self.first_s, self.idle_s)
                 return req, chunks
             except ProviderError as e:
+                metrics.UPSTREAM_ERRORS.labels(provider).inc()
                 log.warning("provider_failed", provider=provider, model=req.model_id, error=str(e))
                 error = e
                 if not e.retryable:

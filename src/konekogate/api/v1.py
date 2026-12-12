@@ -5,6 +5,7 @@ import time
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
 
+from konekogate import metrics
 from konekogate.api import sse
 from konekogate.db.repositories import models
 from konekogate.deps import CurrentKey, ResourcesDep
@@ -57,6 +58,7 @@ async def chat_completions(
     limit_headers = redis_limiter.headers(key, decision)
     if not decision.allowed:
         await meter.save(429, "rate_limit_exceeded")  # logged, so 429s are searchable
+        metrics.RATE_LIMITED.labels(decision.limit).inc()
         raise rate_limited(decision.limit, decision.retry_after_ms, limit_headers)
     response.headers.update(limit_headers)
     meter.reserved, meter.prompt_tokens = cost, prompt

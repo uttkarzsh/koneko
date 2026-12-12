@@ -83,3 +83,13 @@ def test_client_disconnect_is_recorded_as_499(client: httpx.Client, db_url: str)
 
     rows = wait_for(lambda: sql(db_url, "select status, error_code from usage_events"))
     assert [tuple(r) for r in rows] == [(499, "client_disconnected")]
+
+
+def test_metrics_count_requests_and_tokens(client: httpx.Client) -> None:
+    s = setup(client)
+    chat(client, s, "mock-echo", "a b c")
+    text = client.get("/metrics").text
+    assert 'kg_requests_total{model="mock-echo",status="200"}' in text
+    assert 'kg_tokens_total{kind="completion",model="mock-echo"}' in text
+    assert "kg_ttft_seconds_bucket" in text
+    assert "org_id" not in text  # no per-tenant labels
